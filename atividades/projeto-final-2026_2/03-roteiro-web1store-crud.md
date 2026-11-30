@@ -143,31 +143,13 @@ Nesse caso, somente o preço deverá ser atualizado. O nome e a categoria dever�
 > - Implementar a operação de atualização de um produto no banco de dados.
 > - Utilizar o Prisma ORM 8 para localizar e modificar um registro.
 
-### **1. Analisando a implementação atual**
+### **1. Conhecendo a operação update() do Prisma ORM 8**
 
 Abra o arquivo:
 
 ```text
 src/repositories/produtoRepository.js
 ```
-
-Atualmente, o módulo disponibiliza as seguintes funções:
-
-```js
-buscarTodosProdutos()
-buscarPorId(id)
-cadastrarProduto(dadosProduto)
-```
-
-Você deverá adicionar uma nova função:
-
-```js
-atualizarProduto(id, dadosProduto)
-```
-
-Essa função receberá o identificador do produto e os campos que deverão ser atualizados.
-
-### **2. Conhecendo a operação update() do Prisma ORM 8**
 
 No Prisma ORM 8, podemos atualizar um registro utilizando `where()` e `update()`:
 
@@ -188,28 +170,37 @@ Observe que:
 - A operação retorna o registro atualizado.
 - Se nenhum registro corresponder ao filtro, o resultado será `null`.
 
-> **📌 Atenção:**
->
-> No Prisma ORM 8, a operação `update()` precisa ser precedida por um filtro `where()`. Além disso, a forma de passar os dados é diretamente pelo objeto de campos, sem utilizar o formato `data: { ... }` das versões anteriores.
+### **2. Implementando a função atualizarProduto()**
 
-### **3. Implementando a função no Repository**
+Adicione a seguinte função ao módulo `produtoRepository.js`:
 
-Adicione a função `atualizarProduto()` ao módulo `produtoRepository.js`.
+```js
+async function atualizarProduto(id, dadosProduto) {
+  const dadosAtualizacao = { ...dadosProduto };
 
-A implementação deverá:
+  if (dadosAtualizacao.preco !== undefined) {
+    dadosAtualizacao.preco = Number(dadosAtualizacao.preco).toFixed(2);
+  }
 
-1. Receber `id` e `dadosProduto`.
-2. Localizar o produto pelo identificador.
-3. Atualizar os campos recebidos.
-4. Retornar o registro atualizado ou `null`, caso não exista.
+  return await db.orm.public.Produto
+    .where({ id })
+    .update(dadosAtualizacao);
+}
+```
 
-Para o campo `preco`, mantenha a conversão para uma string com duas casas decimais, conforme a definição `NumericString(10, 2)` do contrato Prisma.
+**Entendendo a implementação:**
 
-> **📌 Desafio:**
->
-> A função deverá funcionar tanto para uma atualização integral quanto para uma atualização parcial. Isso significa que ela deverá atualizar somente os campos presentes em `dadosProduto`.
+- `dadosProduto` contém os campos que deverão ser atualizados.
+- O operador spread (`...`) cria uma cópia dos dados recebidos.
+- O preço é convertido para uma string com duas casas decimais, conforme o tipo `NumericString(10, 2)` definido no contrato Prisma.
+- `where({ id })` localiza o registro.
+- `update(dadosAtualizacao)` modifica somente os campos presentes no objeto.
 
-Ao concluir, exporte a nova função junto com as demais funções do repositório.
+Observe que a função atende tanto à atualização integral quanto à parcial. A diferença entre `PUT` e `PATCH` será controlada pelo Controller, que determinará quais campos podem ser enviados.
+
+### **3. Atualizando as exportações**
+
+Ao final do arquivo, inclua `atualizarProduto` na lista de funções exportadas.
 
 ---
 
@@ -227,8 +218,6 @@ Abra o arquivo:
 src/controllers/produtoController.js
 ```
 
-Atualmente, o controller possui as funções de listagem, busca por ID e cadastro.
-
 Você deverá implementar duas novas funções:
 
 ```js
@@ -236,18 +225,50 @@ atualizarProdutoCompleto(req, res)
 atualizarProdutoParcial(req, res)
 ```
 
-### **1. Atualização integral — PUT**
+### **1. Preparando o Controller**
 
-A função `atualizarProdutoCompleto()` deverá:
+Importe a função `atualizarProduto` do Repository:
 
-1. Obter o identificador por meio de `req.params.id`.
-2. Verificar se o identificador é um número inteiro positivo.
-3. Verificar se o corpo da requisição contém os campos `nome`, `preco` e `categoria`.
-4. Validar os tipos e os valores recebidos.
-5. Consultar e atualizar o produto por meio do Repository.
-6. Retornar o produto atualizado ou uma resposta de erro.
+```js
+import {
+  buscarTodosProdutos,
+  buscarPorId,
+  cadastrarProduto,
+  atualizarProduto,
+} from "../repositories/produtoRepository.js";
+```
 
-Para a validação dos dados, considere as seguintes regras:
+As duas novas funções deverão utilizar essa operação para persistir as alterações.
+
+### **2. Atualização integral — PUT**
+
+Implemente a função `atualizarProdutoCompleto()`.
+
+Utilize a seguinte estrutura como ponto de partida:
+
+```js
+async function atualizarProdutoCompleto(req, res) {
+  const id = Number(req.params.id);
+
+  // TODO 1: validar se o ID é um número inteiro positivo.
+
+  const { nome, preco, categoria } = req.body;
+
+  // TODO 2: validar se todos os campos foram informados.
+  // TODO 3: validar os tipos e os valores dos campos.
+  // TODO 4: preparar o objeto com os dados validados.
+
+  const produtoAtualizado = await atualizarProduto(
+    id,
+    dadosProduto
+  );
+
+  // TODO 5: verificar se o produto foi encontrado.
+  // TODO 6: retornar o produto atualizado.
+}
+```
+
+**Regras de validação:**
 
 | Campo | Regra |
 |---|---|
@@ -257,16 +278,35 @@ Para a validação dos dados, considere as seguintes regras:
 
 A requisição deverá conter todos os campos editáveis, mesmo que algum deles mantenha seu valor anterior.
 
-### **2. Atualização parcial — PATCH**
+### **3. Atualização parcial — PATCH**
 
-A função `atualizarProdutoParcial()` deverá:
+Implemente a função `atualizarProdutoParcial()`.
 
-1. Obter e validar o identificador do produto.
-2. Verificar se o corpo da requisição é um objeto válido.
-3. Verificar se pelo menos um campo editável foi enviado.
-4. Validar somente os campos recebidos.
-5. Atualizar exclusivamente os campos informados.
-6. Retornar o produto atualizado ou uma resposta de erro.
+Utilize a estrutura abaixo:
+
+```js
+async function atualizarProdutoParcial(req, res) {
+  const id = Number(req.params.id);
+
+  // TODO 1: validar se o ID é um número inteiro positivo.
+
+  const dadosProduto = req.body;
+
+  // TODO 2: verificar se o corpo é um objeto válido.
+  // TODO 3: verificar se pelo menos um campo foi informado.
+  // TODO 4: verificar se os campos enviados são permitidos.
+  // TODO 5: validar somente os campos recebidos.
+  // TODO 6: preparar os dados para atualização.
+
+  const produtoAtualizado = await atualizarProduto(
+    id,
+    dadosProduto
+  );
+
+  // TODO 7: verificar se o produto foi encontrado.
+  // TODO 8: retornar o produto atualizado.
+}
+```
 
 Por exemplo, considere:
 
@@ -278,9 +318,7 @@ Por exemplo, considere:
 
 Somente o preço deverá ser modificado.
 
-Se o corpo da requisição estiver vazio, a API deverá retornar uma resposta indicando que não há dados para atualizar.
-
-### **3. Regras de validação**
+### **4. Regras de validação e respostas HTTP**
 
 Considere as seguintes situações:
 
@@ -290,6 +328,7 @@ Considere as seguintes situações:
 | Produto inexistente | Retornar `404 Not Found` |
 | Campo obrigatório ausente no PUT | Retornar `422 Unprocessable Content` |
 | Valor inválido em qualquer campo recebido | Retornar `422 Unprocessable Content` |
+| Campo não permitido | Retornar `422 Unprocessable Content` |
 | Corpo vazio no PATCH | Retornar `422 Unprocessable Content` |
 | Atualização realizada | Retornar `200 OK` |
 
@@ -299,13 +338,19 @@ Considere as seguintes situações:
 >
 > Não permita que o cliente altere o identificador ou os campos de controle `createdAt` e `updatedAt`. O identificador é definido pelo banco, e as datas são administradas pelo modelo Prisma.
 
-### **4. Implementando as funções**
+### **5. Exportando as funções**
 
-Implemente as funções `atualizarProdutoCompleto()` e `atualizarProdutoParcial()` no controller.
+Ao finalizar, exporte as duas novas funções:
 
-Reaproveite as funções de validação existentes ou crie funções auxiliares quando isso evitar repetição de código.
-
-Não se esqueça de importar `atualizarProduto` do Repository e exportar as duas novas funções do Controller.
+```js
+export {
+  buscarProdutos,
+  buscarProdutoPorId,
+  salvarProduto,
+  atualizarProdutoCompleto,
+  atualizarProdutoParcial,
+};
+```
 
 ---
 
@@ -322,29 +367,34 @@ Abra o arquivo:
 src/routes/produtoRoutes.js
 ```
 
-Atualmente, temos:
+Substitua o conteúdo pelo seguinte código:
 
 ```js
+import { Router } from "express";
+
+import {
+  buscarProdutos,
+  buscarProdutoPorId,
+  salvarProduto,
+  atualizarProdutoCompleto,
+  atualizarProdutoParcial,
+} from "../controllers/produtoController.js";
+
+const router = Router();
+
 router.get("/", buscarProdutos);
 router.get("/:id", buscarProdutoPorId);
 router.post("/", salvarProduto);
-```
-
-Adicione as rotas de atualização:
-
-```js
 router.put("/:id", atualizarProdutoCompleto);
 router.patch("/:id", atualizarProdutoParcial);
+
+export default router;
 ```
 
-Não se esqueça de importar as funções correspondentes do Controller.
+Observe que:
 
-Ao finalizar, a API deverá reconhecer:
-
-| Método | Rota | Descrição |
-|---|---|---|
-| `PUT` | `/produtos/:id` | Atualiza todos os campos editáveis |
-| `PATCH` | `/produtos/:id` | Atualiza campos específicos |
+- `router.put("/:id", ...)` direciona as requisições PUT para a função de atualização integral.
+- `router.patch("/:id", ...)` direciona as requisições PATCH para a função de atualização parcial.
 
 ---
 
@@ -375,23 +425,23 @@ Observe que:
 
 ### **2. Implementando a função no Repository**
 
-Abra:
-
-```text
-src/repositories/produtoRepository.js
-```
-
-Adicione a função:
+Adicione a seguinte função ao arquivo `produtoRepository.js`:
 
 ```js
-excluirProduto(id)
+async function excluirProduto(id) {
+  return await db.orm.public.Produto
+    .where({ id })
+    .delete();
+}
 ```
 
-Ela deverá receber o identificador, localizar o registro e executar a operação de exclusão utilizando o Prisma ORM 8.
+A função recebe o identificador, localiza o registro e executa a operação de exclusão utilizando o Prisma ORM 8.
 
-Retorne o resultado da operação para que o Controller possa verificar se o produto existia.
+### **3. Atualizando as exportações**
 
-### **3. Implementando a função no Controller**
+Inclua `excluirProduto` na lista de funções exportadas pelo Repository.
+
+### **4. Implementando a função no Controller**
 
 Abra:
 
@@ -399,19 +449,20 @@ Abra:
 src/controllers/produtoController.js
 ```
 
-Adicione a função:
+Importe `excluirProduto` do Repository e implemente a função:
 
 ```js
-excluirProduto(req, res)
+async function excluirProdutoController(req, res) {
+  const id = Number(req.params.id);
+
+  // TODO 1: validar se o ID é um número inteiro positivo.
+
+  const produtoExcluido = await excluirProduto(id);
+
+  // TODO 2: verificar se o produto foi encontrado.
+  // TODO 3: retornar a resposta adequada para exclusão realizada.
+}
 ```
-
-Essa função deverá:
-
-1. Obter o ID por meio de `req.params.id`.
-2. Validar se o identificador é um número inteiro positivo.
-3. Solicitar a exclusão ao Repository.
-4. Verificar se o produto foi encontrado.
-5. Retornar a resposta HTTP adequada.
 
 Considere os seguintes comportamentos:
 
@@ -431,15 +482,15 @@ Considere os seguintes comportamentos:
 > return res.status(204).send();
 > ```
 
-### **4. Registrando a rota DELETE**
+Ao finalizar, exporte `excluirProdutoController` do Controller.
 
-No arquivo `produtoRoutes.js`, adicione:
+### **5. Registrando a rota DELETE**
+
+No arquivo `produtoRoutes.js`, importe a nova função e adicione:
 
 ```js
-router.delete("/:id", excluirProduto);
+router.delete("/:id", excluirProdutoController);
 ```
-
-Importe a função `excluirProduto` do Controller.
 
 A partir desse momento, a API deverá disponibilizar:
 
@@ -489,19 +540,18 @@ Exemplo:
 const { categoria, busca } = req.query;
 ```
 
-### **2. Filtro por categoria**
+### **2. Conhecendo os filtros do Prisma ORM 8**
 
-Implemente a possibilidade de listar somente os produtos de uma determinada categoria.
+No Prisma ORM 8, podemos realizar consultas filtradas utilizando `where()`.
 
-Exemplo:
+Para comparar valores textuais, podemos utilizar operadores como:
 
-```http
-GET http://localhost:3000/produtos?categoria=Informática
-```
+- `eq()`: igualdade.
+- `neq()`: diferença.
+- `like()`: comparação textual sensível a maiúsculas e minúsculas.
+- `ilike()`: comparação textual sem diferenciação entre maiúsculas e minúsculas.
 
-A consulta deverá retornar somente os produtos cuja categoria corresponda ao valor informado.
-
-No Prisma ORM 8, podemos realizar uma consulta com igualdade utilizando:
+Exemplo de filtro por categoria:
 
 ```js
 const produtos = await db.orm.public.Produto
@@ -509,21 +559,7 @@ const produtos = await db.orm.public.Produto
   .all();
 ```
 
-### **3. Busca por nome**
-
-Agora, implemente a busca de produtos pelo nome.
-
-Exemplo:
-
-```http
-GET http://localhost:3000/produtos?busca=mouse
-```
-
-A busca deverá localizar produtos que contenham o termo informado no nome, independentemente de letras maiúsculas ou minúsculas.
-
-No PostgreSQL, o Prisma ORM 8 disponibiliza o operador `ilike()` para comparações textuais sem diferenciação entre maiúsculas e minúsculas.
-
-Exemplo:
+Exemplo de busca por nome:
 
 ```js
 const produtos = await db.orm.public.Produto
@@ -531,51 +567,13 @@ const produtos = await db.orm.public.Produto
   .all();
 ```
 
-Observe que o caractere `%` representa qualquer sequência de caracteres.
-
-Assim, a consulta poderá localizar nomes como:
+O caractere `%` representa qualquer sequência de caracteres. Assim, a consulta poderá localizar nomes como:
 
 - Mouse Gamer
 - Mouse Sem Fio
 - MOUSE RGB
 
-### **4. Combinando filtros**
-
-A API também deverá permitir a utilização simultânea dos parâmetros.
-
-Exemplo:
-
-```http
-GET http://localhost:3000/produtos?categoria=Informática&busca=mouse
-```
-
-Nesse caso, deverão ser retornados somente os produtos que atendam aos dois critérios:
-
-- Pertencer à categoria `Informática`.
-- Possuir o termo `mouse` no nome.
-
-Os filtros devem ser combinados utilizando a condição lógica **AND**.
-
-Para isso, o Prisma ORM 8 permite utilizar a função `and()`:
-
-```js
-import { and } from "@prisma/orm-postgres/orm-client";
-```
-
-Exemplo de consulta:
-
-```js
-const produtos = await db.orm.public.Produto
-  .where((p) =>
-    and(
-      p.categoria.eq("Informática"),
-      p.nome.ilike("%mouse%")
-    )
-  )
-  .all();
-```
-
-### **5. Refatorando a função buscarTodosProdutos()**
+### **3. Refatorando a função buscarTodosProdutos()**
 
 Abra:
 
@@ -591,49 +589,81 @@ async function buscarTodosProdutos() {
 }
 ```
 
-Modifique sua implementação para receber os parâmetros de consulta:
+Substitua sua implementação pela seguinte:
 
 ```js
-buscarTodosProdutos(filtros)
+async function buscarTodosProdutos(filtros = {}) {
+  const { categoria, busca } = filtros;
+
+  if (categoria && busca) {
+    return await db.orm.public.Produto
+      .where({ categoria })
+      .where((p) => p.nome.ilike(`%${busca}%`))
+      .all();
+  }
+
+  if (categoria) {
+    return await db.orm.public.Produto
+      .where({ categoria })
+      .all();
+  }
+
+  if (busca) {
+    return await db.orm.public.Produto
+      .where((p) => p.nome.ilike(`%${busca}%`))
+      .all();
+  }
+
+  return await db.orm.public.Produto.all();
+}
 ```
 
-A função deverá considerar as seguintes possibilidades:
+**Entendendo a implementação:**
 
-| Categoria | Busca | Comportamento |
-|---|---|---|
-| Não informada | Não informada | Retorna todos os produtos |
-| Informada | Não informada | Filtra por categoria |
-| Não informada | Informada | Busca pelo nome |
-| Informada | Informada | Aplica os dois filtros simultaneamente |
+- `filtros = {}` define um objeto vazio como valor padrão.
+- `categoria` recebe o filtro de categoria, quando informado.
+- `busca` recebe o termo de pesquisa por nome.
+- Quando os dois filtros são informados, são utilizados dois métodos `where()`.
+- Quando somente um filtro é informado, apenas sua condição é aplicada.
+- Quando nenhum filtro é informado, todos os produtos são retornados.
 
-Utilize `where()`, `ilike()` e `and()` conforme necessário.
-
-> **📌 Atenção:**
+> **📌 Importante:**
 >
-> - A busca por nome deverá ignorar diferenças entre letras maiúsculas e minúsculas.
-> - Os filtros devem ser aplicados no banco de dados, e não depois de recuperar todos os registros para filtrá-los em JavaScript.
-> - Não concatene valores recebidos do usuário diretamente em comandos SQL. Utilize os mecanismos de consulta do Prisma ORM.
+> Chamadas sucessivas de `where()` no Prisma ORM 8 combinam as condições utilizando a lógica AND. Portanto, quando categoria e busca são informadas, o produto precisa atender aos dois critérios.
+>
+> Os filtros são executados diretamente no banco de dados, evitando recuperar todos os registros para depois filtrá-los em JavaScript.
 
-### **6. Adaptando o Controller**
+### **4. Adaptando o Controller**
 
-No Controller, a função `buscarProdutos()` deverá obter os parâmetros enviados pelo cliente:
+Abra:
 
-```js
-const { categoria, busca } = req.query;
+```text
+src/controllers/produtoController.js
 ```
 
-Em seguida, deverá encaminhá-los ao Repository:
+A função `buscarProdutos()` deverá obter os parâmetros enviados pelo cliente e encaminhá-los ao Repository.
+
+Utilize a seguinte estrutura:
 
 ```js
-const produtos = await buscarTodosProdutos({
-  categoria,
-  busca,
-});
+async function buscarProdutos(req, res) {
+  const { categoria, busca } = req.query;
+
+  // TODO 1: verificar se os parâmetros recebidos são strings.
+  // TODO 2: normalizar os valores, removendo espaços desnecessários.
+  // TODO 3: encaminhar os filtros ao Repository.
+
+  const produtos = await buscarTodosProdutos(filtros);
+
+  return res.json(produtos.map(formatarProduto));
+}
 ```
 
-Mantenha a utilização da função `formatarProduto()` para converter o preço retornado pelo Prisma ORM em número, preservando o formato das respostas da API.
+O objeto `filtros` deverá conter os parâmetros normalizados.
 
-### **7. Exemplos de utilização**
+**Atenção:** parâmetros de consulta podem assumir formatos diferentes, dependendo da URL recebida. Verifique se os valores são strings antes de utilizá-los nas consultas.
+
+### **5. Exemplos de utilização**
 
 Depois da implementação, os seguintes endereços deverão funcionar:
 
@@ -679,6 +709,7 @@ Durante a implementação, revise as funções dos Controllers e verifique os se
 4. Os dados recebidos são validados antes de serem enviados ao Repository?
 5. A exclusão retorna `204` sem corpo de resposta?
 6. As operações de atualização retornam o produto atualizado?
+7. Os parâmetros de consulta são verificados antes de serem utilizados?
 
 O Express 5 encaminha automaticamente rejeições de Promises das funções de rota e middleware para o fluxo de tratamento de erros. Portanto, não é necessário implementar um `try/catch` repetitivo em todas as funções apenas para encaminhar erros inesperados.
 
@@ -901,19 +932,15 @@ web1-store/
 ├── src/
 │   ├── controllers/
 │   │   └── produtoController.js
-│   │
 │   ├── repositories/
 │   │   └── produtoRepository.js
-│   │
 │   ├── routes/
 │   │   └── produtoRoutes.js
-│   │
 │   └── prisma/
 │       ├── contract.prisma
 │       ├── contract.json
 │       ├── contract.d.ts
 │       └── db.ts
-│
 ├── migrations/
 ├── .env
 ├── .env.example
@@ -924,6 +951,20 @@ web1-store/
 ├── package.json
 └── package-lock.json
 ```
+
+## **Próximas Etapas**
+
+Após concluir esta atividade, a API estará preparada para evoluir com funcionalidades mais avançadas.
+
+- Implementar autenticação de usuários.
+- Criar cadastro e login com hash de senhas.
+- Implementar autenticação utilizando JWT.
+- Desenvolver middlewares de autenticação e autorização.
+- Proteger endpoints de acordo com o perfil do usuário.
+- Implementar relacionamentos entre usuários e produtos.
+- Adicionar paginação e ordenação aos resultados.
+- Documentar a API utilizando OpenAPI/Swagger.
+- Criar testes automatizados para os endpoints.
 
 **Tabela de Endpoints:**
 
